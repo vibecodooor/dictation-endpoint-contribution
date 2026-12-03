@@ -15871,14 +15871,30 @@
     " con acceso al dictado para continuar."
   ],
   "1d33877ef8ea3559": "Reintentar la carga de la clave de API",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Introduce la clave de nuevo para la nueva URL.",
+  "e80a38cee0a0fa8b": "¿Eliminar el dictado personalizado?",
+  "2688388da1e61c69": "Gestionar el dictado personalizado",
+  "b0cd5717b9df1dfa": [
+    "Elimina la URL del endpoint y la clave en ",
+    ["environment"],
+    ". Todos los que lo usan para dictado pierden el acceso."
+  ],
+  "aa529498c436082c": [
     "Actualiza ",
     {
       "i": 1,
       "v": "v"
     },
-    " para usar el dictado con OpenRouter."
+    " para usar el dictado con ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ],
+  "1bc4fa7591975a45": "Usa HTTPS o HTTP en localhost.",
+  "caf92721748cf4ab": "Modelo (opcional)",
+  "361b316b31b4a775": "Gestionar endpoint",
   "d7acad5dde4c1d1b": "Buscando una clave de API…",
   "8257030da7a4ad4e": "Modelo",
   "e3202f9db28aaf1c": [

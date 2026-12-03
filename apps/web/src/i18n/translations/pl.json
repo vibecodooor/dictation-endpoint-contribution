@@ -17232,14 +17232,30 @@
     " z dostępem do dyktowania, aby kontynuować."
   ],
   "1d33877ef8ea3559": "Ponów ładowanie klucza API",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Podaj klucz ponownie dla nowego adresu URL.",
+  "e80a38cee0a0fa8b": "Usunąć niestandardowe dyktowanie?",
+  "2688388da1e61c69": "Zarządzaj niestandardowym dyktowaniem",
+  "b0cd5717b9df1dfa": [
+    "Usuwa adres URL punktu końcowego i klucz w ",
+    ["environment"],
+    ". Wszyscy, którzy używają go do dyktowania, stracą dostęp."
+  ],
+  "aa529498c436082c": [
     "Zaktualizuj ",
     {
       "i": 1,
       "v": "v"
     },
-    " aby korzystać z dyktowania OpenRouter."
+    ", aby korzystać z dyktowania ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ],
+  "1bc4fa7591975a45": "Użyj HTTPS lub HTTP na localhost.",
+  "caf92721748cf4ab": "Model (opcjonalnie)",
+  "361b316b31b4a775": "Zarządzaj punktem końcowym",
   "d7acad5dde4c1d1b": "Sprawdzanie klucza API…",
   "8257030da7a4ad4e": "Model",
   "e3202f9db28aaf1c": [

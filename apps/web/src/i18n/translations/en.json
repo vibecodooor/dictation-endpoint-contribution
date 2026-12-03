@@ -15682,14 +15682,30 @@
     " with dictation access to continue."
   ],
   "1d33877ef8ea3559": "Retry loading API key",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Enter the key again for the new URL.",
+  "e80a38cee0a0fa8b": "Remove custom dictation?",
+  "2688388da1e61c69": "Manage custom dictation",
+  "b0cd5717b9df1dfa": [
+    "Removes the endpoint URL and key on ",
+    ["environment"],
+    ". Everyone using it for dictation loses access."
+  ],
+  "aa529498c436082c": [
     "Update ",
     {
       "i": 1,
       "v": "v"
     },
-    " to use OpenRouter dictation."
+    " to use ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " dictation."
   ],
+  "1bc4fa7591975a45": "Use HTTPS, or HTTP on localhost.",
+  "caf92721748cf4ab": "Model (optional)",
+  "361b316b31b4a775": "Manage endpoint",
   "d7acad5dde4c1d1b": "Checking for an API key…",
   "8257030da7a4ad4e": "Model",
   "e3202f9db28aaf1c": [

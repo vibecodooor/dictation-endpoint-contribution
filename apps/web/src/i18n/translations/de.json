@@ -15944,14 +15944,30 @@
     ", um fortzufahren."
   ],
   "1d33877ef8ea3559": "Laden des API-Schlüssels wiederholen",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Gib den Schlüssel für die neue URL erneut ein.",
+  "e80a38cee0a0fa8b": "Benutzerdefiniertes Diktat entfernen?",
+  "2688388da1e61c69": "Benutzerdefiniertes Diktat verwalten",
+  "b0cd5717b9df1dfa": [
+    "Entfernt die Endpunkt-URL und den Schlüssel auf ",
+    ["environment"],
+    ". Alle, die es für Diktat nutzen, verlieren den Zugriff."
+  ],
+  "aa529498c436082c": [
     "Aktualisiere ",
     {
       "i": 1,
       "v": "v"
     },
-    ", um OpenRouter-Diktat zu nutzen."
+    ", um Diktat mit ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " zu nutzen."
   ],
+  "1bc4fa7591975a45": "Verwende HTTPS oder HTTP auf localhost.",
+  "caf92721748cf4ab": "Modell (optional)",
+  "361b316b31b4a775": "Endpunkt verwalten",
   "d7acad5dde4c1d1b": "Es wird nach einem API-Schlüssel gesucht…",
   "8257030da7a4ad4e": "Modell",
   "e3202f9db28aaf1c": [

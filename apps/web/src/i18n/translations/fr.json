@@ -15955,14 +15955,30 @@
     " avec l’accès à la dictée pour continuer."
   ],
   "1d33877ef8ea3559": "Réessayer de charger la clé API",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Saisissez à nouveau la clé pour la nouvelle URL.",
+  "e80a38cee0a0fa8b": "Supprimer la dictée personnalisée ?",
+  "2688388da1e61c69": "Gérer la dictée personnalisée",
+  "b0cd5717b9df1dfa": [
+    "Supprime l’URL du point de terminaison et la clé sur ",
+    ["environment"],
+    ". Toutes les personnes qui l’utilisent pour la dictée perdent l’accès."
+  ],
+  "aa529498c436082c": [
     "Mettez à jour ",
     {
       "i": 1,
       "v": "v"
     },
-    " pour utiliser la dictée OpenRouter."
+    " pour utiliser la dictée avec ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ],
+  "1bc4fa7591975a45": "Utilisez HTTPS, ou HTTP sur localhost.",
+  "caf92721748cf4ab": "Modèle (facultatif)",
+  "361b316b31b4a775": "Gérer le point de terminaison",
   "d7acad5dde4c1d1b": "Recherche d’une clé API…",
   "8257030da7a4ad4e": "Modèle",
   "e3202f9db28aaf1c": [

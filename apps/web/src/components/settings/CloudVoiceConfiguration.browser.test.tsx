@@ -11,6 +11,22 @@ import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
 
 vi.mock(import("../../state/session"), { spy: true });
+const persistedSettings: unknown[] = [];
+let configuredEndpoint = "";
+let configuredCustomKey: unknown = undefined;
+function setup() {
+  persistedSettings.length = 0;
+  configuredEndpoint = "";
+  configuredCustomKey = undefined;
+}
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand:
+    () => async (input: { input: { patch: { cloudSpeechCustomBaseUrl?: string } } }) => {
+      persistedSettings.push(input);
+      configuredEndpoint = input.input.patch.cloudSpeechCustomBaseUrl ?? configuredEndpoint;
+      return { _tag: "Success" };
+    },
+}));
 vi.mock("../../state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/environments")>()),
   useEnvironments: () => ({
@@ -26,6 +42,8 @@ vi.mock("../../state/environments", async (importOriginal) => ({
             secretProviders: {
               work: { kind: "one_password", label: "Work vault", config: { account: "work" } },
             },
+            cloudSpeechCustomBaseUrl: configuredEndpoint,
+            cloudSpeechCredentials: { custom: configuredCustomKey },
           },
           environment: {
             platform: { os: "linux", arch: "x64" },
@@ -258,4 +276,195 @@ it("OpenRouter needs an exact model, and changing it writes no credential", asyn
       expect(writes).toEqual([]);
     },
   );
+});
+
+function customKeyPresence(url: URL) {
+  return url.pathname === "/api/voice/cloud/keys"
+    ? Promise.resolve(Response.json({ openai: true, xai: true, custom: true }))
+    : null;
+}
+
+it("uses the custom server default model when only a URL and key are saved", async () => {
+  setup();
+  chooseAudioDestination(null);
+  await withVoicePanel(customKeyPresence, async (screen) => {
+    const destination = screen.getByRole("combobox", { name: "Transcribe with" });
+    await destination.click();
+    await page.getByRole("option", { name: "Custom endpoint via Laptop" }).click();
+    const dialog = page.getByRole("dialog");
+    const save = dialog.getByRole("button", { name: "Save and enable" });
+    await expect.element(save).toBeDisabled();
+    await dialog.getByLabelText("Custom endpoint API key", { exact: true }).fill("custom-key");
+    const endpoint = dialog.getByLabelText("Endpoint URL");
+    await endpoint.fill("not-a-url");
+    await expect.element(save).toBeDisabled();
+    await expect.element(dialog.getByText("Use HTTPS, or HTTP on localhost.")).toBeVisible();
+    await endpoint.fill("https://stt.example.com");
+    await expect.element(dialog.getByText("to stt.example.com", { exact: false })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(destination).toHaveTextContent("Custom endpoint via Laptop");
+    // The URL and the key are one consent: one settings write, no separate key request.
+    expect(persistedSettings).toEqual([
+      {
+        environmentId: id,
+        input: {
+          patch: {
+            cloudSpeechCustomBaseUrl: "https://stt.example.com",
+            cloudSpeechCredentials: { custom: "custom-key" },
+          },
+        },
+      },
+    ]);
+    const { pending } = JSON.parse(window.localStorage.getItem(grantKey)!);
+    expect(window.localStorage.getItem(`${grantKey}:saved:${pending.id}`)).toBe("true");
+    expect(pending.destination).toEqual({
+      kind: "cloud",
+      provider: "custom",
+      environmentId: "voice-host",
+      endpoint: "https://stt.example.com",
+    });
+  });
+});
+
+it("a grant for another endpoint asks for approval and writes no settings", async () => {
+  setup();
+  configuredEndpoint = "https://stt.example.com";
+  chooseAudioDestination({
+    kind: "cloud",
+    environmentId: EnvironmentId.make("voice-host"),
+    provider: "custom",
+    model: "whisper-1",
+    endpoint: "https://old.example.com/v1",
+  });
+  await withVoicePanel(customKeyPresence, async (screen) => {
+    const destination = screen.getByRole("combobox", { name: "Transcribe with" });
+    await destination.click();
+    await page.getByRole("option", { name: "Custom endpoint via Laptop" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Use Custom endpoint for dictation?")).toBeVisible();
+    const endpoint = dialog.getByLabelText("Endpoint URL");
+    await expect.element(endpoint).toHaveValue("https://stt.example.com");
+    // Re-approving binds the device to the saved endpoint, and moves no server setting.
+    await dialog.getByRole("button", { name: "Save and enable" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(persistedSettings).toEqual([]);
+    const raw = window.localStorage.getItem("t3code:voice-audio-grant:v1");
+    expect(raw).toContain("https://stt.example.com");
+  });
+});
+
+it("changing a saved endpoint asks for the key again", async () => {
+  setup();
+  configuredEndpoint = "https://stt.example.com";
+  chooseAudioDestination(null);
+  await withVoicePanel(customKeyPresence, async (screen) => {
+    const destination = screen.getByRole("combobox", { name: "Transcribe with" });
+    await destination.click();
+    await page.getByRole("option", { name: "Custom endpoint via Laptop" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabelText("Model (optional)").fill("whisper-1");
+    const save = dialog.getByRole("button", { name: "Save and enable" });
+    await expect.element(save).toBeEnabled();
+    await dialog.getByLabelText("Endpoint URL").fill("https://other.example.com/v1");
+    // The saved key does not follow a new URL, so the key is required again.
+    await expect.element(dialog.getByText("Enter the key again for the new URL.")).toBeVisible();
+    await expect.element(save).toBeDisabled();
+    await dialog.getByLabelText("Custom endpoint API key", { exact: true }).fill("new-key");
+    await expect.element(save).toBeEnabled();
+    await save.click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(persistedSettings).toEqual([
+      {
+        environmentId: id,
+        input: {
+          patch: {
+            cloudSpeechCustomBaseUrl: "https://other.example.com/v1",
+            cloudSpeechCredentials: { custom: "new-key" },
+          },
+        },
+      },
+    ]);
+  });
+});
+
+it("a trailing slash alone keeps the saved endpoint in the grant", async () => {
+  setup();
+  configuredEndpoint = "https://stt.example.com";
+  chooseAudioDestination(null);
+  await withVoicePanel(customKeyPresence, async (screen) => {
+    const destination = screen.getByRole("combobox", { name: "Transcribe with" });
+    await destination.click();
+    await page.getByRole("option", { name: "Custom endpoint via Laptop" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabelText("Endpoint URL").fill("https://stt.example.com/");
+    await dialog.getByLabelText("Model (optional)").fill("whisper-1");
+    await dialog.getByRole("button", { name: "Save and enable" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(persistedSettings).toEqual([]);
+    const raw = window.localStorage.getItem(grantKey);
+    const grant = raw ? (JSON.parse(raw) as { destination?: { endpoint?: string } }) : null;
+    expect(grant?.destination?.endpoint).toBe("https://stt.example.com");
+    await expect.element(destination).toHaveTextContent("Custom endpoint via Laptop");
+  });
+});
+
+it("saves a replacement key together with the endpoint shown on this device", async () => {
+  setup();
+  configuredEndpoint = "https://stt.example.com";
+  chooseAudioDestination(null);
+  await withVoicePanel(customKeyPresence, async (screen) => {
+    await screen.getByRole("combobox", { name: "Transcribe with" }).click();
+    await page.getByRole("option", { name: "Custom endpoint via Laptop" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabelText("Custom endpoint API key", { exact: true }).fill("replacement-key");
+    await dialog.getByRole("button", { name: "Save and enable" }).click();
+    expect(persistedSettings).toEqual([
+      {
+        environmentId: id,
+        input: {
+          patch: {
+            cloudSpeechCustomBaseUrl: "https://stt.example.com",
+            cloudSpeechCredentials: { custom: "replacement-key" },
+          },
+        },
+      },
+    ]);
+  });
+});
+
+it("a new endpoint does not accept the saved key reference unchanged", async () => {
+  setup();
+  configuredEndpoint = "https://stt.example.com";
+  configuredCustomKey = { provider: "work", reference: "op://Work/Voice/key" };
+  chooseAudioDestination(null);
+  await withVoicePanel(customKeyPresence, async (screen) => {
+    await screen.getByRole("combobox", { name: "Transcribe with" }).click();
+    await page.getByRole("option", { name: "Custom endpoint via Laptop" }).click();
+    const dialog = page.getByRole("dialog");
+    const reference = dialog.getByLabelText("Custom endpoint API key reference");
+    await expect.element(reference).toHaveValue("op://Work/Voice/key");
+    await dialog.getByLabelText("Model (optional)").fill("whisper-1");
+    await dialog.getByLabelText("Endpoint URL").fill("https://other.example.com/v1");
+    const save = dialog.getByRole("button", { name: "Save and enable" });
+    // The server drops a kept reference when the URL changes, so it is not a replacement.
+    await expect.element(dialog.getByText("Enter the key again for the new URL.")).toBeVisible();
+    await expect.element(save).toBeDisabled();
+    await reference.fill("op://Work/Other/key");
+    await save.click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(persistedSettings).toEqual([
+      {
+        environmentId: id,
+        input: {
+          patch: {
+            cloudSpeechCustomBaseUrl: "https://other.example.com/v1",
+            cloudSpeechCredentials: {
+              custom: { provider: "work", reference: "op://Work/Other/key" },
+            },
+          },
+        },
+      },
+    ]);
+  });
 });

@@ -52,7 +52,12 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
     yield* service.setKey(provider === "openai" ? "xai" : "openai", Redacted.make("other"));
     expect((yield* Effect.flip(transcribe()))._tag).toBe("CloudSpeechError");
     yield* service.setKey(provider, Redacted.make("chosen"));
-    expect(yield* service.configured).toEqual({ openai: true, xai: true, openrouter: false });
+    expect(yield* service.configured).toEqual({
+      openai: true,
+      xai: true,
+      openrouter: false,
+      custom: false,
+    });
     yield* Effect.flip(transcribe(new Uint8Array(3)));
     expect(upstream).not.toHaveBeenCalled();
     expect(yield* transcribe()).toBe("hello");
@@ -203,5 +208,223 @@ it.effect("removing a key while a catalog read is pending prevents the upload", 
     const exit = yield* Fiber.await(job);
     expect(uploads).toEqual([]);
     expect(exit._tag).toBe("Failure");
+  }),
+);
+
+const customPcm = () => new Uint8Array(new Float32Array([0, 0.5]).buffer);
+
+function customStack(baseUrl: string) {
+  return CloudSpeech.layer.pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(
+      ServerSettings.ServerSettingsService.layerTest({ cloudSpeechCustomBaseUrl: baseUrl }),
+    ),
+    Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+  );
+}
+
+it.effect("sends to a configured custom OpenAI-compatible endpoint as multipart", () =>
+  Effect.gen(function* () {
+    const upstream = vi.fn<typeof fetch>(async () => Response.json({ text: "hello" }));
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(yield* Layer.build(customStack("http://localhost:8080"))),
+    );
+    yield* service.setKey("custom", Redacted.make("custom-key"));
+    const transcribe = (model: string | undefined, endpoint = "http://localhost:8080") =>
+      service
+        .transcribe(
+          "custom",
+          customPcm(),
+          { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "en", speechHints: ["Codex"] },
+          model,
+          endpoint,
+        )
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    // A grant for another URL is void: the saved setting is what the server uploads to.
+    expect(yield* Effect.flip(transcribe("whisper-1", "http://localhost:9090/v1"))).toMatchObject({
+      reason: "model-unavailable",
+    });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(yield* transcribe("whisper-1")).toBe("hello");
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(String(url)).toBe("http://localhost:8080/v1/audio/transcriptions");
+    expect(init?.redirect).toBe("error");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer custom-key");
+    const form = init?.body as FormData;
+    expect(form.get("model")).toBe("whisper-1");
+    expect(form.get("language")).toBe("en");
+    expect(form.get("response_format")).toBe("json");
+    expect(form.get("prompt")).toBe("Codex");
+    const file = form.get("file");
+    expect(file).toBeInstanceOf(File);
+    if (!(file instanceof File)) throw new Error("Missing WAV");
+    expect(file.type).toBe("audio/wav");
+    const bytes = yield* Effect.promise(() => file.arrayBuffer());
+    const view = new DataView(bytes);
+    expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("RIFF");
+    expect(new TextDecoder().decode(bytes.slice(8, 12))).toBe("WAVE");
+    expect(view.getUint16(20, true)).toBe(1);
+    expect(view.getUint16(22, true)).toBe(1);
+    expect(view.getUint32(24, true)).toBe(16_000);
+    expect(view.getUint16(34, true)).toBe(16);
+    expect(view.getInt16(46, true)).toBe(16_384);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    yield* service.setKey("custom", null);
+    expect((yield* service.configured).custom).toBe(false);
+    expect(yield* Effect.flip(transcribe("whisper-1"))).toMatchObject({ reason: "missing-key" });
+    expect(upstream).toHaveBeenCalledTimes(1);
+  }),
+);
+
+it.effect.each([
+  {
+    baseUrl: "https://my-mac.my-tailnet.ts.net:8765",
+    expected: "https://my-mac.my-tailnet.ts.net:8765/v1/audio/transcriptions",
+  },
+  {
+    baseUrl: "https://api.example.com/prefix/",
+    expected: "https://api.example.com/prefix/v1/audio/transcriptions",
+  },
+  { baseUrl: "http://[::1]:8080", expected: "http://[::1]:8080/v1/audio/transcriptions" },
+])("joins a custom base URL: $baseUrl", ({ baseUrl, expected }) =>
+  Effect.gen(function* () {
+    const upstream = vi.fn<typeof fetch>(async () => Response.json({ text: "hello" }));
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(yield* Layer.build(customStack(baseUrl))),
+    );
+    yield* service.setKey("custom", Redacted.make("custom-key"));
+    expect(
+      yield* service
+        .transcribe("custom", customPcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, undefined, baseUrl)
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+    ).toBe("hello");
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(String(url)).toBe(expected);
+    const form = init?.body as FormData;
+    expect([...form.keys()]).toEqual(["response_format", "file"]);
+  }),
+);
+
+it.effect.each([
+  { status: 401, reason: "rejected-key" },
+  { status: 413, reason: "recording-too-large" },
+  { status: 422, reason: "no-speech" },
+  { status: 429, reason: "rate-limit" },
+  { status: 503, reason: "model-not-ready" },
+])("maps custom server status $status to $reason", ({ status, reason }) =>
+  Effect.gen(function* () {
+    const endpoint = "http://localhost:8765";
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(yield* Layer.build(customStack(endpoint))),
+    );
+    yield* service.setKey("custom", Redacted.make("custom-key"));
+    const error = yield* service
+      .transcribe("custom", customPcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, undefined, endpoint)
+      .pipe(
+        Effect.provideService(FetchHttpClient.Fetch, async () => new Response(null, { status })),
+        Effect.flip,
+      );
+    expect(error).toMatchObject({ provider: "custom", reason });
+  }),
+);
+
+it.effect("refuses an empty custom base URL", () =>
+  Effect.gen(function* () {
+    const baseUrl = "";
+    const upstream = vi.fn<typeof fetch>(async () => Response.json({ text: "hello" }));
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(yield* Layer.build(customStack(baseUrl))),
+    );
+    yield* service.setKey("custom", Redacted.make("custom-key"));
+    expect(
+      yield* Effect.flip(
+        service
+          .transcribe(
+            "custom",
+            customPcm(),
+            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            "whisper-1",
+            baseUrl,
+          )
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      ),
+    ).toMatchObject({ provider: "custom", reason: "model-unavailable" });
+    expect(upstream).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("a grant for a URL the environment no longer has is void", () =>
+  Effect.gen(function* () {
+    const upstream = vi.fn<typeof fetch>(async () => Response.json({ text: "unexpected" }));
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(yield* Layer.build(customStack(""))),
+    );
+    yield* service.setKey("custom", Redacted.make("custom-key"));
+    expect(
+      yield* Effect.flip(
+        service
+          .transcribe(
+            "custom",
+            customPcm(),
+            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            "whisper-1",
+            "http://localhost:8080/v1",
+          )
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      ),
+    ).toMatchObject({ provider: "custom", reason: "model-unavailable" });
+    expect(upstream).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("a URL change while the key is being read prevents the upload", () =>
+  Effect.gen(function* () {
+    const uploads: string[] = [];
+    const upstream: typeof fetch = async (input) => {
+      uploads.push(String(input));
+      return Response.json({ text: "unexpected" });
+    };
+    const settings = yield* ServerSettings.ServerSettingsService.pipe(
+      Effect.provide(
+        ServerSettings.ServerSettingsService.layerTest({
+          cloudSpeechCustomBaseUrl: "https://one.example/v1",
+        }),
+      ),
+    );
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(
+        CloudSpeech.layer.pipe(
+          Layer.provide(FetchHttpClient.layer),
+          Layer.provide(Layer.succeed(ServerSettings.ServerSettingsService, settings)),
+          Layer.provide(
+            Layer.mock(SecretResolver.SecretResolver)({
+              // The settings change lands while the server is still reading the key.
+              read: () =>
+                settings
+                  .updateSettings({ cloudSpeechCustomBaseUrl: "https://two.example/v1" })
+                  .pipe(Effect.orDie, Effect.as(["custom-key"])),
+              invalidate: () => Effect.void,
+            }),
+          ),
+        ),
+      ),
+    );
+    yield* service.setKey("custom", {
+      provider: SecretProviderId.make("work"),
+      reference: "op://Work/Voice/key",
+    });
+    const error = yield* Effect.flip(
+      service
+        .transcribe(
+          "custom",
+          customPcm(),
+          DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          "whisper-1",
+          "https://one.example/v1",
+        )
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+    );
+    expect(error).toMatchObject({ provider: "custom", reason: "model-unavailable" });
+    expect(uploads).toEqual([]);
   }),
 );

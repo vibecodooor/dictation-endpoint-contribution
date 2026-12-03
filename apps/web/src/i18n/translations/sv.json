@@ -15811,14 +15811,30 @@
     " med dikteringsåtkomst för att fortsätta."
   ],
   "1d33877ef8ea3559": "Försök läsa in API-nyckeln igen",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Ange nyckeln igen för den nya URL:en.",
+  "e80a38cee0a0fa8b": "Ta bort anpassad diktering?",
+  "2688388da1e61c69": "Hantera anpassad diktering",
+  "b0cd5717b9df1dfa": [
+    "Tar bort slutpunktens URL och nyckeln på ",
+    ["environment"],
+    ". Alla som använder den för diktering förlorar åtkomsten."
+  ],
+  "aa529498c436082c": [
     "Uppdatera ",
     {
       "i": 1,
       "v": "v"
     },
-    " för att använda diktering med OpenRouter."
+    " för att använda diktering med ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ],
+  "1bc4fa7591975a45": "Använd HTTPS eller HTTP på localhost.",
+  "caf92721748cf4ab": "Modell (valfritt)",
+  "361b316b31b4a775": "Hantera slutpunkt",
   "d7acad5dde4c1d1b": "Söker efter en API-nyckel…",
   "8257030da7a4ad4e": "Modell",
   "e3202f9db28aaf1c": [

@@ -1,5 +1,6 @@
 import {
   CloudSpeechApiKey,
+  CloudSpeechCustomBaseUrl,
   CloudSpeechError,
   CloudSpeechModel,
   CloudSpeechModelId,
@@ -35,6 +36,7 @@ const endpoints = {
 const OPENROUTER_CATALOG_URL =
   "https://openrouter.ai/api/v1/models?output_modalities=transcription&zdr=true";
 const isApiKey = Schema.is(CloudSpeechApiKey);
+const isCustomBaseUrl = Schema.is(CloudSpeechCustomBaseUrl);
 const isModelId = Schema.is(CloudSpeechModelId);
 const sameCredential = Schema.toEquivalence(SettingsSecretValue);
 const OpenRouterCatalog = Schema.Struct({
@@ -104,6 +106,25 @@ function openRouterBody(model: string, audio: ArrayBuffer, language: string) {
   });
 }
 
+function customBody(
+  model: string | undefined,
+  audio: ArrayBuffer,
+  language: string,
+  options: SpeechTranscriptionOptions,
+) {
+  const form = new FormData();
+  form.set("response_format", "json");
+  if (model) form.set("model", model);
+  if (language !== "auto") form.set("language", language);
+  const words = speechRecognitionWords(
+    options.speechHints,
+    options.speechCustomWords.map(({ term }) => term),
+  );
+  if (words.length) form.set("prompt", words.join(", "));
+  form.set("file", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
+  return HttpClientRequest.bodyFormData(form);
+}
+
 export class CloudSpeech extends Context.Service<
   CloudSpeech,
   {
@@ -119,6 +140,7 @@ export class CloudSpeech extends Context.Service<
       pcm: Uint8Array,
       options: SpeechTranscriptionOptions,
       model?: string | undefined,
+      endpoint?: string | undefined,
     ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
   }
 >()("t3/speech/CloudSpeech") {}
@@ -129,14 +151,12 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettings.ServerSettingsService;
     const resolver = yield* SecretResolver.SecretResolver;
     const http = yield* HttpClient.HttpClient;
-    const credentials = settings.getSettings.pipe(
-      Effect.map((value) => value.cloudSpeechCredentials),
-    );
-    const configured = credentials.pipe(
-      Effect.map(({ openai, xai, openrouter }) => ({
+    const configured = settings.getSettings.pipe(
+      Effect.map(({ cloudSpeechCredentials: { openai, xai, openrouter, custom } }) => ({
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
+        custom: Boolean(custom),
       })),
     );
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
@@ -187,11 +207,25 @@ export const layer = Layer.effect(
         pcm: Uint8Array,
         options: SpeechTranscriptionOptions,
         model?: string,
+        endpoint?: string,
       ) {
-        const source = (yield* credentials)[provider];
+        const initial = yield* settings.getSettings;
+        const source = initial.cloudSpeechCredentials[provider];
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
+        let url: string;
+        if (provider === "custom") {
+          if (
+            !endpoint ||
+            endpoint !== initial.cloudSpeechCustomBaseUrl ||
+            !isCustomBaseUrl(endpoint)
+          )
+            return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
+          url = new URL(endpoint).href.replace(/\/+$/, "") + "/v1/audio/transcriptions";
+        } else {
+          url = endpoints[provider].url;
+        }
         const samples = yield* Effect.try({
           try: () => decodeSpeechPcm(pcm),
           catch: () =>
@@ -211,21 +245,36 @@ export const layer = Layer.effect(
         );
         if (!isApiKey(key)) return yield* unreadable();
         const audio = wave(samples);
-        const request = HttpClientRequest.post(endpoints[provider].url).pipe(
+        const request = HttpClientRequest.post(url).pipe(
           HttpClientRequest.bearerToken(Redacted.make(key)),
           provider === "openrouter"
             ? openRouterBody(model!, audio, language)
-            : audioBody(provider, audio, language, options),
+            : provider === "custom"
+              ? customBody(model, audio, language, options)
+              : audioBody(provider, audio, language, options),
         );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
-        const current = (yield* credentials)[provider];
+        const latest = yield* settings.getSettings;
+        const current = latest.cloudSpeechCredentials[provider];
         if (!current || !sameCredential(source, current))
           return yield* new CloudSpeechError({
             provider,
             reason: current ? "key-changed" : "missing-key",
           });
+        if (provider === "custom" && latest.cloudSpeechCustomBaseUrl !== endpoint)
+          return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
         const response = yield* execute(request).pipe(Effect.mapError(unavailable));
+        if (provider === "custom") {
+          switch (response.status) {
+            case 413:
+              return yield* new CloudSpeechError({ provider, reason: "recording-too-large" });
+            case 422:
+              return yield* new CloudSpeechError({ provider, reason: "no-speech" });
+            case 503:
+              return yield* new CloudSpeechError({ provider, reason: "model-not-ready" });
+          }
+        }
         if (response.status < 200 || response.status >= 300)
           return yield* new CloudSpeechError({
             provider,
@@ -234,7 +283,7 @@ export const layer = Layer.effect(
                 ? "rate-limit"
                 : [401, 402, 403].includes(response.status)
                   ? "rejected-key"
-                  : response.status === 404 && provider === "openrouter"
+                  : response.status === 404 && (provider === "openrouter" || provider === "custom")
                     ? "model-unavailable"
                     : "unavailable",
           });

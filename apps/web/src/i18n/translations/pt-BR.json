@@ -15910,14 +15910,30 @@
     " com acesso ao ditado para continuar."
   ],
   "1d33877ef8ea3559": "Tentar carregar a chave de API novamente",
-  "ac17621b48da9bb1": [
+  "220f6bed6351bfc5": "Insira a chave novamente para a nova URL.",
+  "e80a38cee0a0fa8b": "Remover o ditado personalizado?",
+  "2688388da1e61c69": "Gerenciar o ditado personalizado",
+  "b0cd5717b9df1dfa": [
+    "Remove a URL do endpoint e a chave em ",
+    ["environment"],
+    ". Todos que o usam para ditado perdem o acesso."
+  ],
+  "aa529498c436082c": [
     "Atualize ",
     {
       "i": 1,
       "v": "v"
     },
-    " para usar o ditado do OpenRouter."
+    " para usar o ditado com ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ],
+  "1bc4fa7591975a45": "Use HTTPS ou HTTP em localhost.",
+  "caf92721748cf4ab": "Modelo (opcional)",
+  "361b316b31b4a775": "Gerenciar endpoint",
   "d7acad5dde4c1d1b": "Verificando se há uma chave de API…",
   "8257030da7a4ad4e": "Modelo",
   "e3202f9db28aaf1c": [

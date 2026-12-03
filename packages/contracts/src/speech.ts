@@ -1,30 +1,63 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonBlankString, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
 export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4096),
   Schema.isPattern(/^(?![a-z][a-z\d+.-]*:\/\/)[!-~]+$/i),
 );
 
-export const CloudSpeechProvider = Schema.Literals(["openai", "xai", "openrouter"]);
+export const CloudSpeechCustomBaseUrl = TrimmedString.check(
+  Schema.isMaxLength(2048),
+  Schema.makeFilter(
+    (value) => {
+      if (value === "") return true;
+      try {
+        const url = new URL(value);
+        return (
+          /^https?:\/\//i.test(value) &&
+          !/[\s\\?#]/.test(value) &&
+          (url.protocol === "https:" ||
+            (url.protocol === "http:" &&
+              (url.hostname === "localhost" ||
+                url.hostname === "[::1]" ||
+                /^127(?:\.\d{1,3}){3}$/.test(url.hostname)))) &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash
+        );
+      } catch {
+        return false;
+      }
+    },
+    {
+      expected: "an HTTPS URL (HTTP on loopback only) without credentials, a query, or a fragment",
+    },
+  ),
+);
+
+export const CloudSpeechProvider = Schema.Literals(["openai", "xai", "openrouter", "custom"]);
 export type CloudSpeechProvider = typeof CloudSpeechProvider.Type;
 export const CLOUD_SPEECH_LABELS = {
   openai: "OpenAI",
   xai: "Grok Voice Transcribe",
   openrouter: "OpenRouter",
+  custom: "Custom endpoint",
 } as const;
 export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
+  custom: "Custom endpoint",
 } as const;
 /** Servers that predate OpenRouter report only the first two providers. */
 export const CloudSpeechKeys = Schema.Struct({
   openai: Schema.Boolean,
   xai: Schema.Boolean,
   openrouter: Schema.optionalKey(Schema.Boolean),
+  custom: Schema.optionalKey(Schema.Boolean),
 });
 export type CloudSpeechKeys = typeof CloudSpeechKeys.Type;
 
@@ -50,6 +83,9 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
       "unreadable-key",
       "rejected-key",
       "rate-limit",
+      "recording-too-large",
+      "no-speech",
+      "model-not-ready",
       "model-unavailable",
       "unavailable",
     ]),
@@ -58,7 +94,31 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
 ) {
   override get message() {
     const name = CLOUD_SPEECH_PROVIDER_NAMES[this.provider];
+    if (this.provider === "custom") {
+      switch (this.reason) {
+        case "missing-key":
+          return "Add an API key for the custom endpoint in Settings → Voice.";
+        case "key-changed":
+          return "The custom endpoint key changed before your recording was sent. Try again.";
+        case "unreadable-key":
+          return "Couldn’t read the custom endpoint API key. Unlock the vault on the selected environment or update the key in Settings → Voice. No audio was sent.";
+        case "rejected-key":
+          return "The custom endpoint rejected this API key. Check the key and endpoint URL in Settings → Voice.";
+        case "rate-limit":
+          return "The custom server is busy. Try again shortly.";
+        case "model-unavailable":
+          return "Check the custom endpoint URL and model in Settings → Voice, then choose it again.";
+        case "unavailable":
+          return "The custom endpoint couldn’t transcribe this recording. Check its URL in Settings → Voice.";
+      }
+    }
     switch (this.reason) {
+      case "recording-too-large":
+        return "The recording is too large. Try a shorter recording.";
+      case "no-speech":
+        return "No speech was detected in the recording.";
+      case "model-not-ready":
+        return "The transcription model is not ready. Try again shortly.";
       case "missing-key":
         return `Add your ${name} API key in Settings → Voice.`;
       case "key-changed":
